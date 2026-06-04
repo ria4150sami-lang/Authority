@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="受験×筋トレ">
+  <title>受験 × 筋トレ</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { background: #060612; overscroll-behavior: none; }
+    textarea { font-family: inherit; }
+    ::-webkit-scrollbar { display: none; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useCallback } = React;
+
+
+// ─── CONSTANTS ───────────────────────────────────────────────
+const SUBJECTS = {
+  英語:         { color: "#38BDF8", emoji: "📘", duration: 2 },
+  数学:         { color: "#FB923C", emoji: "📐", duration: 1.5 },
+  歴史:         { color: "#4ADE80", emoji: "📜", duration: 1.5 },
+  古典:         { color: "#C084FC", emoji: "📖", duration: 1.5 },
+  理科:         { color: "#22D3EE", emoji: "🔬", duration: 1.5 },
+  現代文:       { color: "#F472B6", emoji: "📝", duration: 1.5 },
+  "政治・経済": { color: "#FBBF24", emoji: "⚖️", duration: 1.5 },
+};
+
+// 自重トレのみ（ダンベル不使用）
+const GYM_MUSCLE = {
+  "プッシュアップ":"胸",
+  "スクワット":"脚",
+  "クランチ":"腹筋",
+  "バーピー":"全身",
+  "マウンテンクライマー":"全身",
+  "ランニング":"有酸素",
+  "ストレッチ":"全身",
+};
+
+// 平日：自重サーキット20分（全曜日共通）
+const WORKOUT_WEEKDAY = {
+  parts:"自重サーキット",min:"20",
+  ex:[
+    {n:"プッシュアップ",s:3,r:15},
+    {n:"スクワット",s:3,r:20},
+    {n:"クランチ",s:3,r:20},
+    {n:"バーピー",s:2,r:"30秒"},
+  ]
+};
+
+const WORKOUT = {
+  月:WORKOUT_WEEKDAY,
+  火:WORKOUT_WEEKDAY,
+  水:WORKOUT_WEEKDAY,
+  木:{parts:"ストレッチ（休養）",min:"10",ex:[{n:"ストレッチ",s:1,r:"10分"}]},
+  金:WORKOUT_WEEKDAY,
+  土:{parts:"ランニング+自重サーキット",min:"50",ex:[
+    {n:"ランニング",s:1,r:"30分"},
+    {n:"プッシュアップ",s:3,r:15},
+    {n:"スクワット",s:3,r:20},
+    {n:"クランチ",s:3,r:20},
+    {n:"マウンテンクライマー",s:2,r:"30秒"},
+  ]},
+  日:{parts:"ランニング+自重サーキット",min:"50",ex:[
+    {n:"ランニング",s:1,r:"30分"},
+    {n:"プッシュアップ",s:3,r:15},
+    {n:"スクワット",s:3,r:20},
+    {n:"クランチ",s:3,r:20},
+    {n:"バーピー",s:2,r:"30秒"},
+  ]},
+};
+
+// ダンベル不使用のためgetWは自重固定
+const getW = () => "自重";
+
+const SCH = {
+  // 月：英語2h(朝1h+夜1h)・数学1.5h・歴史1.5h = 5h
+  月:{subs:["英語","数学","歴史","英語"],ev:["🏫 塾自習室 〜21:20"],tl:[
+    {t:"5:30",l:"起床・朝食準備"},{t:"6:00",l:"📘 英語 (1h)"},{t:"7:00",l:"朝食・支度"},{t:"7:30",l:"登校"},
+    {t:"16:00",l:"塾自習室へ移動"},{t:"16:30",l:"📐 数学 (1.5h)"},
+    {t:"18:05",l:"休憩 (10分)"},
+    {t:"18:15",l:"📜 歴史 (1.5h)"},
+    {t:"19:45",l:"📘 英語 (1h)"},
+    {t:"20:45",l:"復習・まとめ (15分)"},{t:"21:20",l:"自習室終了・移動"},
+    {t:"21:50",l:"帰宅・夕食"},{t:"22:20",l:"💪 自重サーキット (20分)"},{t:"22:40",l:"🛁 風呂・翌日準備"},{t:"23:00",l:"就寝"}]},
+
+  // 火：英語2h(朝1h+夜1h)・数学1.5h・古典1.5h = 5h
+  火:{subs:["英語","数学","古典","英語"],ev:["🏫 塾自習室 〜21:20"],tl:[
+    {t:"5:30",l:"起床・朝食準備"},{t:"6:00",l:"📘 英語 (1h)"},{t:"7:00",l:"朝食・支度"},{t:"7:30",l:"登校"},
+    {t:"16:00",l:"塾自習室へ移動"},{t:"16:30",l:"📐 数学 (1.5h)"},
+    {t:"18:05",l:"休憩 (10分)"},
+    {t:"18:15",l:"📖 古典 (1.5h)"},
+    {t:"19:45",l:"📘 英語 (1h)"},
+    {t:"20:45",l:"復習・まとめ (15分)"},{t:"21:20",l:"自習室終了・移動"},
+    {t:"21:50",l:"帰宅・夕食"},{t:"22:20",l:"💪 自重サーキット (20分)"},{t:"22:40",l:"🛁 風呂・翌日準備"},{t:"23:00",l:"就寝"}]},
+
+  // 水：英語2h(朝1h+夜1h)・数学1.5h・理科1.5h = 5h
+  水:{subs:["英語","数学","理科","英語"],ev:["🏫 塾自習室 〜21:20"],tl:[
+    {t:"5:30",l:"起床・朝食準備"},{t:"6:00",l:"📘 英語 (1h)"},{t:"7:00",l:"朝食・支度"},{t:"7:30",l:"登校"},
+    {t:"16:00",l:"塾自習室へ移動"},{t:"16:30",l:"📐 数学 (1.5h)"},
+    {t:"18:05",l:"休憩 (10分)"},
+    {t:"18:15",l:"🔬 理科 (1.5h)"},
+    {t:"19:45",l:"📘 英語 (1h)"},
+    {t:"20:45",l:"復習・まとめ (15分)"},{t:"21:20",l:"自習室終了・移動"},
+    {t:"21:50",l:"帰宅・夕食"},{t:"22:20",l:"💪 自重サーキット (20分)"},{t:"22:40",l:"🛁 風呂・翌日準備"},{t:"23:00",l:"就寝"}]},
+
+  // 木：朝に数学1.5h・自習室で英語2h(1h+1h)・塾現代文2h = 5.5h
+  木:{subs:["数学","英語","英語"],ev:["🏫 塾授業・現代文 19:30〜21:30"],tl:[
+    {t:"5:30",l:"起床・朝食準備"},{t:"6:00",l:"📐 数学 (1.5h)"},{t:"7:30",l:"朝食・支度"},{t:"8:00",l:"登校"},
+    {t:"16:30",l:"塾自習室へ移動"},{t:"17:00",l:"📘 英語 (1h)"},
+    {t:"18:05",l:"休憩 (10分)"},
+    {t:"18:15",l:"📘 英語 (1h)"},
+    {t:"19:15",l:"移動・準備"},{t:"19:30",l:"🏫 塾授業・現代文 (〜21:30)"},
+    {t:"21:30",l:"移動"},{t:"22:20",l:"帰宅・夕食"},
+    {t:"22:50",l:"🧘 ストレッチ (10分)"},{t:"23:00",l:"🛁 風呂・翌日準備"},{t:"23:30",l:"就寝"}]},
+
+  // 金：英語2h(朝1h+夜1h)・政治経済1.5h・数学塾2h = 5.5h
+  金:{subs:["英語","政治・経済","英語"],ev:["🏫 数学塾 19:20〜21:45"],tl:[
+    {t:"5:30",l:"起床・朝食準備"},{t:"6:00",l:"📘 英語 (1h)"},{t:"7:00",l:"朝食・支度"},{t:"7:30",l:"登校"},
+    {t:"16:00",l:"塾自習室へ移動"},{t:"16:30",l:"⚖️ 政治・経済 (1.5h)"},
+    {t:"18:05",l:"休憩 (10分)"},
+    {t:"18:15",l:"📘 英語 (1h)"},
+    {t:"19:15",l:"復習・準備 (5分)"},{t:"19:20",l:"🏫 数学塾 (〜21:45)"},
+    {t:"21:45",l:"移動"},{t:"22:10",l:"帰宅・軽食"},
+    {t:"22:30",l:"💪 自重サーキット (20分)"},{t:"22:50",l:"🛁 風呂・翌日準備"},{t:"23:00",l:"就寝"}]},
+
+  // 土：数学4.5h・理科1.5h・現代文1.5h・歴史1.5h・英語塾3h・古典1.5h = 13.5h
+  // 同じ科目を連続させない配置
+  土:{subs:["数学","理科","数学","現代文","数学","歴史","古典"],ev:["🏫 英語塾 16:50〜20:00"],tl:[
+    {t:"5:30",l:"起床・朝食準備"},
+    {t:"6:00",l:"📐 数学 (1.5h)"},
+    {t:"7:30",l:"休憩 (15分)"},
+    {t:"7:45",l:"🔬 理科 (1.5h)"},
+    {t:"9:15",l:"休憩 (15分)"},
+    {t:"9:30",l:"📐 数学 (1.5h)"},
+    {t:"11:00",l:"休憩・間食 (20分)"},
+    {t:"11:20",l:"📝 現代文 (1.5h)"},
+    {t:"12:50",l:"昼食・休憩 (40分)"},
+    {t:"13:30",l:"📐 数学 (1.5h)"},
+    {t:"15:00",l:"休憩 (15分)"},
+    {t:"15:15",l:"📜 歴史 (1.5h)"},
+    {t:"16:45",l:"準備"},
+    {t:"16:50",l:"🏫 英語塾 (〜20:00)"},
+    {t:"20:00",l:"帰宅・軽食"},
+    {t:"20:20",l:"🏃 ランニング (30分)"},
+    {t:"20:50",l:"💪 自重サーキット (20分)"},
+    {t:"21:10",l:"🛁 風呂・翌日準備"},
+    {t:"21:50",l:"📖 古典 (1.5h)"},
+    {t:"23:20",l:"就寝"}]},
+
+  // 日：英語4h・数学3h・理科1.5h・現代文1.5h・歴史1.5h・政治経済1.5h = 13h
+  // 同じ科目を連続させない配置
+  日:{subs:["英語","数学","英語","理科","数学","現代文","英語","歴史","英語","政治・経済"],ev:[],tl:[
+    {t:"5:30",l:"起床・朝食準備"},
+    {t:"6:00",l:"📘 英語 (2h)"},
+    {t:"8:00",l:"休憩 (15分)"},
+    {t:"8:15",l:"📐 数学 (1.5h)"},
+    {t:"9:45",l:"休憩 (15分)"},
+    {t:"10:00",l:"📘 英語 (2h)"},
+    {t:"12:00",l:"昼食・休憩 (45分)"},
+    {t:"12:45",l:"🔬 理科 (1.5h)"},
+    {t:"14:15",l:"休憩 (15分)"},
+    {t:"14:30",l:"📐 数学 (1.5h)"},
+    {t:"16:00",l:"休憩 (15分)"},
+    {t:"16:15",l:"📝 現代文 (1.5h)"},
+    {t:"17:45",l:"休憩・間食 (15分)"},
+    {t:"18:00",l:"📜 歴史 (1.5h)"},
+    {t:"19:30",l:"⚖️ 政治・経済 (1.5h)"},
+    {t:"21:00",l:"夕食 (30分)"},
+    {t:"21:30",l:"🏃 ランニング (30分)"},
+    {t:"22:00",l:"💪 自重サーキット (20分)"},
+    {t:"22:20",l:"🛁 風呂・翌日準備"},
+    {t:"23:00",l:"就寝"}]},
+};
+
+const DAYS   = ["月","火","水","木","金","土","日"];
+const PUNISH = ["🏃 スクワット50回追加！","📖 未達内容を声に出して3分説明","🌅 翌日5:00起床","💪 プランク3分チャレンジ","📝 未達タスクをA4にまとめる","📚 翌日同科目を30分追加","⏰ 来週自習室で1時間追加"];
+
+const dayName = d => DAYS[d.getDay() === 0 ? 6 : d.getDay() - 1];
+const toKey   = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const fmt     = d => `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,"0")}/${String(d.getDate()).padStart(2,"0")}`;
+const weekOf  = d => Math.min(35, Math.max(1, Math.floor((d - new Date(2026,5,2)) / 6048e5) + 1));
+
+const mkTasks = (dn, wk) => {
+  const sleepLabel = dn === "木" ? "🌙 23:30 就寝" : dn === "土" ? "🌙 23:20 就寝" : "🌙 23:00 就寝";
+  const base = [
+    {id:"wake", label:"⏰ 5:30 起床",  type:"base"},
+    {id:"bfast",label:"🍳 朝食",        type:"base"},
+    {id:"lunch",label:"🥗 昼食",        type:"base"},
+    {id:"dinner",label:"🍚 夕食",       type:"base"},
+    {id:"bath", label:"🛁 風呂",        type:"base"},
+    {id:"sleep",label:sleepLabel,        type:"base"},
+  ];
+  const study = (SCH[dn]?.subs || []).map((s,i) => ({
+    id:`s_${s}_${i}`, label:`${SUBJECTS[s]?.emoji} ${s}  ${SUBJECTS[s]?.duration}h`,
+    type:"study", subject:s, hours: SUBJECTS[s]?.duration || 0,
+  }));
+  const gym = (WORKOUT[dn]?.ex || []).map((e,i) => ({
+    id:`g_${e.n}_${i}`, label:`💪 ${e.n}  ${e.s}×${e.r}  [自重]`,
+    type:"gym", muscle: GYM_MUSCLE[e.n] || "全身",
+  }));
+  return [...base, ...study, ...gym];
+};
+
+// ─── STORAGE: localStorage 完全永続化版 ──────────────────────
+// GitHub Pages上で動作。タスクキル・再起動後も完全に保持される。
+function sget(k) {
+  return Promise.resolve((() => {
+    try {
+      const v = localStorage.getItem("sg:" + k);
+      return v ? JSON.parse(v) : null;
+    } catch(e) { return null; }
+  })());
+}
+
+function sset(k, v) {
+  return Promise.resolve((() => {
+    try {
+      localStorage.setItem("sg:" + k, JSON.stringify(v));
+      return true;
+    } catch(e) { return false; }
+  })());
+}
+
+// ─── APP ─────────────────────────────────────────────────────
+function App() {
+  const [date, setDate]     = useState(() => { const d = new Date(); d.setHours(0,0,0,0); return d; });
+  const [tab,  setTab]      = useState("day");
+  const [cache, setCache]   = useState({});
+  const [csch, setCsch]     = useState({});
+  const [modal, setModal]   = useState(null);
+  const [saveStatus, setSaveStatus] = useState("idle"); // idle | saving | ok | local | error
+  const [ready, setReady]   = useState(false);
+  const [storageOk, setStorageOk] = useState(null); // null=未確認 true=OK false=NG
+  const loadingKeys = useRef(new Set());
+
+  const dk = toKey(date);
+  const dn = dayName(date);
+  const wk = weekOf(date);
+  const tasks = mkTasks(dn, wk);
+  const dd = cache[dk] || { tasks:{}, note:"", judged:false };
+  const done = tasks.filter(t => dd.tasks[t.id]).length;
+  const pct  = tasks.length ? Math.round(done / tasks.length * 100) : 0;
+
+  // ── 初回マウント: ストレージ疎通確認 + 今日のデータ読み込み
+  useEffect(() => {
+    (async () => {
+      // ストレージテスト
+      const testKey = "__sg_test__";
+      await sset(testKey, { ok: true });
+      const readBack = await sget(testKey);
+      setStorageOk(readBack?.ok === true);
+
+      // 今日 + カスタムスケジュール読み込み
+      const [d, cs] = await Promise.all([sget(`d:${dk}`), sget("cs")]);
+      setCache(prev => ({ ...prev, [dk]: d || { tasks:{}, note:"", judged:false } }));
+      setCsch(cs || {});
+      setReady(true);
+    })();
+  }, []);
+
+  // ── 日付変更時: 未キャッシュ分だけ読み込み
+  useEffect(() => {
+    if (!ready) return;
+    if (cache[dk] !== undefined) return;
+    if (loadingKeys.current.has(dk)) return;
+    loadingKeys.current.add(dk);
+    sget(`d:${dk}`).then(d => {
+      setCache(prev => ({ ...prev, [dk]: d || { tasks:{}, note:"", judged:false } }));
+      loadingKeys.current.delete(dk);
+    });
+  }, [dk, ready]);
+
+  // ── カレンダー月変更時: 当月分を一括読み込み
+  useEffect(() => {
+    if (!ready) return;
+    const y = date.getFullYear(), m = date.getMonth();
+    const days = new Date(y, m+1, 0).getDate();
+    const missing = [];
+    for (let d = 1; d <= days; d++) {
+      const dt = new Date(y, m, d);
+      const k  = toKey(dt);
+      if (cache[k] === undefined && !loadingKeys.current.has(k)) {
+        missing.push(k); loadingKeys.current.add(k);
+      }
+    }
+    if (!missing.length) return;
+    Promise.all(missing.map(k => sget(`d:${k}`).then(d => ({ k, d })))).then(res => {
+      const obj = {};
+      res.forEach(({ k, d }) => { obj[k] = d || { tasks:{}, note:"", judged:false }; loadingKeys.current.delete(k); });
+      setCache(prev => ({ ...prev, ...obj }));
+    });
+  }, [date.getMonth(), ready]);
+
+  // ── 保存（即時）
+  const persist = useCallback(async (key, newData) => {
+    setSaveStatus("saving");
+    const ok = await sset(`d:${key}`, newData);
+    setSaveStatus(ok ? "ok" : "error");
+    if (ok) setTimeout(() => setSaveStatus("idle"), 1500);
+  }, []);
+
+  const updateDay = useCallback((newData) => {
+    setCache(prev => ({ ...prev, [dk]: newData }));
+    persist(dk, newData); // 即時保存（デバウンスなし）
+  }, [dk, persist]);
+
+  const toggle = (taskId) => {
+    updateDay({ ...dd, tasks: { ...dd.tasks, [taskId]: !dd.tasks[taskId] } });
+  };
+
+  const setNote = useCallback((note) => {
+    updateDay({ ...dd, note });
+  }, [dd, updateDay]);
+
+  const saveCs = async (v) => {
+    const nc = { ...csch, [dk]: v };
+    setCsch(nc);
+    await sset("cs", nc);
+  };
+
+  const judgeDay = () => {
+    const failed = tasks.filter(t => !dd.tasks[t.id]);
+    const punishment = failed.length > 0 ? PUNISH[Math.floor(Math.random() * PUNISH.length)] : null;
+    const newData = { ...dd, judged: true };
+    updateDay(newData);
+    setModal(failed.length === 0 ? { type:"ok" } : { type:"ng", failed, punishment });
+  };
+
+  const calcStats = () => {
+    const studyHours = {}; const gymCount = {};
+    Object.keys(SUBJECTS).forEach(s => { studyHours[s] = 0; });
+    Object.values(GYM_MUSCLE).forEach(m => { gymCount[m] = 0; });
+    Object.entries(cache).forEach(([k, data]) => {
+      if (!data?.tasks) return;
+      const dt = new Date(k), dn2 = dayName(dt), wk2 = weekOf(dt);
+      mkTasks(dn2, wk2).forEach(t => {
+        if (!data.tasks[t.id]) return;
+        if (t.type === "study") studyHours[t.subject] = (studyHours[t.subject]||0) + (t.hours||0);
+        if (t.type === "gym")   gymCount[t.muscle]    = (gymCount[t.muscle]   ||0) + 1;
+      });
+    });
+    return { studyHours, gymCount };
+  };
+
+  const phase = wk<=12 ? {l:"🌱 入門期",bg:"#0EA5E9",tc:"#000"}
+              : wk<=20 ? {l:"🔥 細マッチョ期",bg:"#F59E0B",tc:"#000"}
+              :          {l:"💪 マッチョ期",bg:"#EF4444",tc:"#fff"};
+
+  const saveLabel = saveStatus==="saving" ? "💾 保存中..."
+                  : saveStatus==="ok"    ? "✅ 保存完了"
+                  : saveStatus==="error" ? "❌ 保存失敗"
+                  : "✓ 保存済";
+  const saveColor = saveStatus==="error" ? "#F87171"
+                  : saveStatus==="ok"    ? "#4ADE80"
+                  : "#334155";
+
+  if (!ready) return (
+    <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",background:"#060612",color:"#38BDF8",fontFamily:"'Noto Sans JP',sans-serif"}}>
+      <div style={{textAlign:"center"}}>
+        <div style={{fontSize:40,marginBottom:12}}>⚡</div>
+        <div style={{marginBottom:8}}>読み込み中...</div>
+        {storageOk===false && <div style={{color:"#F87171",fontSize:12,marginTop:8}}>⚠️ ストレージが利用できません。<br/>Claude.ai内で開いてください。</div>}
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={{minHeight:"100vh",background:"#060612",fontFamily:"'Noto Sans JP','Hiragino Sans',sans-serif",color:"#E2E8F0",maxWidth:480,margin:"0 auto",paddingBottom:40}}>
+
+
+
+      {/* HEADER */}
+      <div style={{background:"linear-gradient(180deg,#0F172A,#0A0F1E)",borderBottom:"1px solid #1E293B",padding:"18px 16px 12px",position:"sticky",top:0,zIndex:50}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:10}}>
+          <div>
+            <div style={{fontSize:19,fontWeight:900,background:"linear-gradient(90deg,#38BDF8,#818CF8)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent"}}>受験 × 筋トレ</div>
+            <div style={{fontSize:10,color:"#475569"}}>神戸大学法学部への道</div>
+          </div>
+          <div style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:4}}>
+            <span style={{background:phase.bg,color:phase.tc,borderRadius:20,padding:"3px 10px",fontSize:10,fontWeight:700}}>{phase.l}</span>
+            <span style={{color:saveColor,fontSize:10,fontWeight:saveStatus==="ok"||saveStatus==="error"?700:400}}>{saveLabel}　Week {wk}</span>
+          </div>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          <button onClick={() => { const d=new Date(date); d.setDate(d.getDate()-1); setDate(d); }}
+            style={{background:"#1E293B",border:"none",color:"#94A3B8",borderRadius:8,padding:"7px 13px",cursor:"pointer",fontSize:16}}>‹</button>
+          <div style={{flex:1,textAlign:"center"}}>
+            <span style={{fontSize:14,fontWeight:700}}>{fmt(date)}</span>
+            <span style={{color:"#38BDF8",marginLeft:6,fontSize:14,fontWeight:700}}>({dn})</span>
+            {dd.judged && <span style={{marginLeft:6,fontSize:11,background:"#134e4a",color:"#2dd4bf",borderRadius:6,padding:"1px 7px"}}>判定済🔒</span>}
+          </div>
+          <button onClick={() => { const d=new Date(date); d.setDate(d.getDate()+1); setDate(d); }}
+            style={{background:"#1E293B",border:"none",color:"#94A3B8",borderRadius:8,padding:"7px 13px",cursor:"pointer",fontSize:16}}>›</button>
+        </div>
+        <div style={{marginTop:10}}>
+          <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:"#475569",marginBottom:3}}>
+            <span>本日の達成率</span>
+            <span style={{color:pct>=80?"#4ADE80":pct>=50?"#FBBF24":"#F87171",fontWeight:700}}>{pct}%　{done}/{tasks.length}</span>
+          </div>
+          <div style={{background:"#1E293B",borderRadius:4,height:5}}>
+            <div style={{width:`${pct}%`,background:pct>=80?"#4ADE80":pct>=50?"#FBBF24":"#F87171",height:5,borderRadius:4,transition:"width 0.4s"}}/>
+          </div>
+        </div>
+      </div>
+
+      {/* TABS */}
+      <div style={{display:"flex",background:"#0A0F1E",borderBottom:"1px solid #1E293B"}}>
+        {[["day","📅 今日"],["cal","📆 カレンダー"],["stats","📊 統計"],["cfg","⚙️ 設定"]].map(([v,l]) => (
+          <button key={v} onClick={() => setTab(v)} style={{flex:1,padding:"10px 0",background:"transparent",color:tab===v?"#38BDF8":"#334155",border:"none",cursor:"pointer",fontSize:11,fontWeight:tab===v?700:400,borderBottom:tab===v?"2px solid #38BDF8":"2px solid transparent",transition:"all 0.2s"}}>{l}</button>
+        ))}
+      </div>
+
+      {/* ── TODAY ── */}
+      {tab==="day" && (
+        <div style={{padding:16}}>
+          {dd.judged && (
+            <div style={{background:"#0d2d2a",border:"1px solid #2dd4bf",borderRadius:12,padding:"10px 14px",marginBottom:12,display:"flex",alignItems:"center",gap:10}}>
+              <span style={{fontSize:20}}>🔒</span>
+              <div>
+                <div style={{color:"#2dd4bf",fontSize:13,fontWeight:700}}>この日は判定済みです</div>
+                <div style={{color:"#475569",fontSize:11}}>チェックの編集は引き続き可能です</div>
+              </div>
+            </div>
+          )}
+          {csch[dk] && (
+            <div style={{background:"#1E1035",border:"1px solid #7C3AED",borderRadius:12,padding:12,marginBottom:12}}>
+              <div style={{color:"#A78BFA",fontSize:11,fontWeight:700,marginBottom:3}}>📌 特別スケジュール</div>
+              <div style={{color:"#DDD6FE",fontSize:13}}>{csch[dk]}</div>
+            </div>
+          )}
+          {SCH[dn].ev.length > 0 && (
+            <div style={{background:"#1C1408",border:"1px solid #D97706",borderRadius:12,padding:10,marginBottom:12}}>
+              {SCH[dn].ev.map((e,i) => <div key={i} style={{color:"#FCD34D",fontSize:12}}>{e}</div>)}
+            </div>
+          )}
+
+          {/* Progress ring */}
+          <div style={{display:"flex",justifyContent:"center",marginBottom:16}}>
+            <div style={{position:"relative",width:110,height:110}}>
+              <svg width="110" height="110" style={{transform:"rotate(-90deg)"}}>
+                <circle cx="55" cy="55" r="46" fill="none" stroke="#1E293B" strokeWidth="11"/>
+                <circle cx="55" cy="55" r="46" fill="none"
+                  stroke={pct>=80?"#4ADE80":pct>=50?"#FBBF24":"#F87171"}
+                  strokeWidth="11" strokeDasharray={`${2*Math.PI*46}`}
+                  strokeDashoffset={`${2*Math.PI*46*(1-pct/100)}`}
+                  strokeLinecap="round" style={{transition:"stroke-dashoffset 0.5s"}}/>
+              </svg>
+              <div style={{position:"absolute",top:"50%",left:"50%",transform:"translate(-50%,-50%)",textAlign:"center"}}>
+                <div style={{fontSize:22,fontWeight:900}}>{pct}%</div>
+                <div style={{fontSize:10,color:"#475569"}}>{done}/{tasks.length}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Timeline */}
+          <div style={{background:"#0A0F1E",border:"1px solid #1E293B",borderRadius:14,padding:14,marginBottom:16}}>
+            <div style={{color:"#475569",fontSize:11,fontWeight:700,letterSpacing:1,marginBottom:10}}>⏱ タイムライン</div>
+            {SCH[dn].tl.map((item,i) => (
+              <div key={i} style={{display:"flex",gap:10,marginBottom:7,alignItems:"flex-start"}}>
+                <span style={{color:"#38BDF8",fontSize:11,fontWeight:700,minWidth:36,paddingTop:1}}>{item.t}</span>
+                <div style={{width:5,height:5,borderRadius:"50%",marginTop:4,flexShrink:0,background:item.l.includes("💪")?"#FB923C":item.l.includes("🏫")?"#FBBF24":"#1E293B"}}/>
+                <span style={{fontSize:12,lineHeight:1.5,color:item.l.includes("💪")?"#FB923C":item.l.includes("🏫")?"#FCD34D":"#64748B"}}>{item.l}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* Tasks */}
+          {[
+            {label:"📋 基本タスク",  list:tasks.filter(t=>t.type==="base"),  color:"#22D3EE"},
+            {label:"📚 勉強タスク",  list:tasks.filter(t=>t.type==="study"), color:null},
+            {label:`💪 筋トレ — ${WORKOUT[dn]?.parts} (${WORKOUT[dn]?.min}分)`, list:tasks.filter(t=>t.type==="gym"), color:"#FB923C"},
+          ].map(g => (
+            <div key={g.label} style={{marginBottom:14}}>
+              <div style={{color:"#475569",fontSize:11,fontWeight:700,letterSpacing:1,marginBottom:8}}>{g.label}</div>
+              {g.list.map(task => {
+                const c = g.color || SUBJECTS[task.subject]?.color || "#94A3B8";
+                const chk = !!dd.tasks[task.id];
+                return (
+                  <div key={task.id} onClick={() => toggle(task.id)} style={{
+                    display:"flex",alignItems:"center",gap:10,
+                    background:chk?`${c}18`:"#0A0F1E",
+                    border:`1px solid ${chk?c:"#1E293B"}`,
+                    borderRadius:10,padding:"10px 12px",marginBottom:6,
+                    cursor:"pointer",transition:"all 0.15s",
+                  }}>
+                    <div style={{width:20,height:20,borderRadius:6,flexShrink:0,background:chk?c:"transparent",border:`2px solid ${chk?c:"#334155"}`,display:"flex",alignItems:"center",justifyContent:"center",transition:"all 0.15s"}}>
+                      {chk && <span style={{color:"#000",fontSize:12,fontWeight:900,lineHeight:1}}>✓</span>}
+                    </div>
+                    <span style={{fontSize:13,color:chk?c:"#64748B",fontWeight:chk?600:400,flex:1,lineHeight:1.4}}>{task.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+
+          {/* Note */}
+          <div style={{marginBottom:16}}>
+            <div style={{color:"#475569",fontSize:11,fontWeight:700,letterSpacing:1,marginBottom:6}}>📝 メモ</div>
+            <textarea value={dd.note||""} onChange={e=>setNote(e.target.value)}
+              placeholder="今日の気づき・模試結果など..."
+              style={{width:"100%",minHeight:72,background:"#0A0F1E",color:"#CBD5E1",border:"1px solid #1E293B",borderRadius:10,padding:10,fontSize:13,boxSizing:"border-box",resize:"vertical",outline:"none"}}/>
+          </div>
+
+          {/* Judge button */}
+          <button onClick={judgeDay} style={{
+            width:"100%",padding:"14px 0",border:"none",borderRadius:12,cursor:"pointer",
+            background:dd.judged?"linear-gradient(90deg,#134e4a,#0f3d3a)":pct===100?"linear-gradient(90deg,#166534,#15803D)":"linear-gradient(90deg,#1E3A5F,#312E81)",
+            color:"#fff",fontSize:15,fontWeight:700,letterSpacing:0.5,transition:"all 0.3s",
+          }}>
+            {dd.judged ? "🔒 判定済み（再判定する）" : pct===100 ? "🎉 完璧な1日！" : "✅ 本日終了・判定"}
+          </button>
+        </div>
+      )}
+
+      {/* ── CALENDAR ── */}
+      {tab==="cal" && (
+        <div style={{padding:16}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+            <button onClick={()=>{const d=new Date(date);d.setMonth(d.getMonth()-1);setDate(d);}} style={{background:"#1E293B",border:"none",color:"#94A3B8",borderRadius:8,padding:"7px 14px",cursor:"pointer"}}>‹</button>
+            <span style={{fontWeight:700,fontSize:15}}>{date.getFullYear()}年 {date.getMonth()+1}月</span>
+            <button onClick={()=>{const d=new Date(date);d.setMonth(d.getMonth()+1);setDate(d);}} style={{background:"#1E293B",border:"none",color:"#94A3B8",borderRadius:8,padding:"7px 14px",cursor:"pointer"}}>›</button>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:3}}>
+            {DAYS.map(d => <div key={d} style={{textAlign:"center",fontSize:10,color:"#475569",paddingBottom:4}}>{d}</div>)}
+            {(() => {
+              const y=date.getFullYear(), m=date.getMonth();
+              const first=new Date(y,m,1), off=first.getDay()===0?6:first.getDay()-1;
+              const days=new Date(y,m+1,0).getDate();
+              const cells=[];
+              for(let i=0;i<off;i++) cells.push(null);
+              for(let d=1;d<=days;d++) cells.push(new Date(y,m,d));
+              return cells.map((dt,i) => {
+                if(!dt) return <div key={i}/>;
+                const k=toKey(dt), cd=cache[k], dn2=dayName(dt), ts=mkTasks(dn2,weekOf(dt));
+                const p = cd ? ts.filter(t=>cd.tasks?.[t.id]).length/ts.length : 0;
+                const isSel = k===dk, isJudged = !!cd?.judged;
+                return (
+                  <div key={i} onClick={()=>{setDate(dt);setTab("day");}} style={{
+                    background:isSel?"#1D4ED8":p>=0.8?"#14532D":p>=0.5?"#713F12":p>0?"#1E1B4B":"#0A0F1E",
+                    border:`1px solid ${isSel?"#60A5FA":isJudged?"#2dd4bf":p>=0.8?"#4ADE80":p>=0.5?"#D97706":"#1E293B"}`,
+                    borderRadius:6,padding:"5px 2px",textAlign:"center",fontSize:12,cursor:"pointer",
+                    color:isSel?"#fff":"#CBD5E1",transition:"all 0.15s",position:"relative",
+                  }}>
+                    {dt.getDate()}
+                    {isJudged && <div style={{fontSize:7,color:"#2dd4bf",lineHeight:1}}>🔒</div>}
+                    {!isJudged && p>0 && <div style={{height:2,background:p>=0.8?"#4ADE80":"#FBBF24",borderRadius:1,marginTop:2}}/>}
+                  </div>
+                );
+              });
+            })()}
+          </div>
+          <div style={{marginTop:12,display:"flex",gap:12,flexWrap:"wrap",fontSize:11,color:"#475569"}}>
+            <span><span style={{color:"#2dd4bf"}}>■</span> 判定済み</span>
+            <span><span style={{color:"#4ADE80"}}>■</span> 80%+</span>
+            <span><span style={{color:"#FBBF24"}}>■</span> 50%+</span>
+            <span><span style={{color:"#818CF8"}}>■</span> 途中</span>
+          </div>
+        </div>
+      )}
+
+      {/* ── STATS ── */}
+      {tab==="stats" && (() => {
+        const { studyHours, gymCount } = calcStats();
+        const totalStudy = Object.values(studyHours).reduce((a,b)=>a+b,0);
+        const totalGym   = Object.values(gymCount).reduce((a,b)=>a+b,0);
+        const maxStudy   = Math.max(...Object.values(studyHours), 1);
+        const maxGym     = Math.max(...Object.values(gymCount), 1);
+        return (
+          <div style={{padding:16}}>
+            <div style={{marginBottom:28}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:14}}>
+                <div style={{color:"#38BDF8",fontSize:15,fontWeight:700}}>📚 勉強時間（累計）</div>
+                <div style={{color:"#64748B",fontSize:12}}>合計 <span style={{color:"#F1F5F9",fontWeight:700}}>{totalStudy}h</span></div>
+              </div>
+              {Object.entries(studyHours).sort((a,b)=>b[1]-a[1]).map(([sub,h]) => {
+                const c = SUBJECTS[sub]?.color || "#94A3B8";
+                return (
+                  <div key={sub} style={{marginBottom:12}}>
+                    <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                      <span style={{fontSize:13,color:"#94A3B8"}}>{SUBJECTS[sub]?.emoji} {sub}</span>
+                      <span style={{color:c,fontWeight:700,fontSize:13}}>{h}h</span>
+                    </div>
+                    <div style={{background:"#1E293B",borderRadius:5,height:8}}>
+                      <div style={{width:`${Math.round(h/maxStudy*100)}%`,background:c,height:8,borderRadius:5,transition:"width 0.8s"}}/>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:14}}>
+                <div style={{color:"#FB923C",fontSize:15,fontWeight:700}}>💪 筋トレ完了数（部位別）</div>
+                <div style={{color:"#64748B",fontSize:12}}>合計 <span style={{color:"#F1F5F9",fontWeight:700}}>{totalGym}回</span></div>
+              </div>
+              {Object.entries(gymCount).sort((a,b)=>b[1]-a[1]).map(([muscle,cnt]) => {
+                const colors = {胸:"#F472B6",腹筋:"#38BDF8",脚:"#FB923C",全身:"#A3E635",有酸素:"#22D3EE"};
+                const c = colors[muscle] || "#94A3B8";
+                return (
+                  <div key={muscle} style={{marginBottom:12}}>
+                    <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                      <span style={{fontSize:13,color:"#94A3B8"}}>{muscle}</span>
+                      <span style={{color:c,fontWeight:700,fontSize:13}}>{cnt}回</span>
+                    </div>
+                    <div style={{background:"#1E293B",borderRadius:5,height:8}}>
+                      <div style={{width:`${Math.round(cnt/maxGym*100)}%`,background:c,height:8,borderRadius:5,transition:"width 0.8s"}}/>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{marginTop:28,display:"flex",flexDirection:"column",gap:10}}>
+              {[
+                {r:"Week 1–12",s:"〜3ヶ月：入門期",d:"フォーム習得・脂肪燃焼・腹筋を割る",bg:"#0C1A2E",bc:"#0EA5E9",tc:"#38BDF8"},
+                {r:"Week 13–20",s:"〜5ヶ月：細マッチョ期",d:"重量UP・胸板増加・本格マッチョへ",bg:"#1C1408",bc:"#D97706",tc:"#FBBF24"},
+                {r:"Week 21〜",s:"5ヶ月〜：仕上げ期",d:"受験直前も維持・神戸大合格へ",bg:"#1A0A0A",bc:"#EF4444",tc:"#F87171"},
+              ].map(p => (
+                <div key={p.r} style={{background:p.bg,border:`1px solid ${p.bc}`,borderRadius:12,padding:14}}>
+                  <div style={{color:p.tc,fontWeight:700,fontSize:13,marginBottom:2}}>{p.r}　{p.s}</div>
+                  <div style={{color:"#64748B",fontSize:12}}>{p.d}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ── SETTINGS ── */}
+      {tab==="cfg" && (
+        <div style={{padding:16}}>
+          <div style={{color:"#C084FC",fontSize:16,fontWeight:700,marginBottom:8}}>⚙️ 特別スケジュール設定</div>
+          <div style={{color:"#475569",fontSize:12,marginBottom:16}}>夏期講習・冬期講習など特別な日を登録。</div>
+          <div style={{color:"#64748B",fontSize:13,marginBottom:8}}>📅 {fmt(date)} ({dn}曜)</div>
+          <textarea key={dk} defaultValue={csch[dk]||""}
+            onBlur={e => saveCs(e.target.value)}
+            placeholder="例: 夏期講習 9:00-17:00 / 模試 / 特別授業"
+            style={{width:"100%",minHeight:90,background:"#0A0F1E",color:"#CBD5E1",border:"1px solid #334155",borderRadius:10,padding:10,fontSize:13,boxSizing:"border-box",resize:"vertical",outline:"none"}}/>
+          <button onClick={async e => { await saveCs(e.target.previousElementSibling.value); alert("保存しました！"); }}
+            style={{marginTop:8,background:"#6D28D9",color:"#fff",border:"none",borderRadius:8,padding:"9px 20px",fontWeight:700,cursor:"pointer",fontSize:13}}>保存する</button>
+
+          {/* ストレージ状態 */}
+          <div style={{marginTop:24,background:"#0A0F1E",border:`1px solid ${storageOk?"#1E3A5F":"#7f1d1d"}`,borderRadius:12,padding:16}}>
+            <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
+              <span style={{fontSize:16}}>{storageOk ? "✅" : "❌"}</span>
+              <div style={{color:"#38BDF8",fontSize:13,fontWeight:700}}>
+                ストレージ: 正常（端末 localStorage）
+              </div>
+            </div>
+            <div style={{color:"#475569",fontSize:11,lineHeight:1.6}}>
+              データはこの端末に即時保存されます。タスクキル・再起動後も消えません。Safariの「サイトデータを消去」をしない限り永久に保持されます。
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL */}
+      {modal && (
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:999,padding:20}}>
+          <div style={{background:"#0F172A",border:"1px solid #334155",borderRadius:20,padding:26,maxWidth:340,width:"100%"}}>
+            {modal.type==="ok" ? (
+              <>
+                <div style={{fontSize:52,textAlign:"center",marginBottom:10}}>🎉</div>
+                <div style={{color:"#4ADE80",fontSize:19,fontWeight:900,textAlign:"center",marginBottom:8}}>完璧達成！</div>
+                <div style={{color:"#64748B",fontSize:13,textAlign:"center"}}>全タスククリア！神戸大合格に確実に近づいている！</div>
+              </>
+            ) : (
+              <>
+                <div style={{fontSize:40,textAlign:"center",marginBottom:8}}>⚠️</div>
+                <div style={{color:"#F87171",fontSize:16,fontWeight:900,textAlign:"center",marginBottom:12}}>未達 {modal.failed.length} 件</div>
+                <div style={{marginBottom:12}}>
+                  {modal.failed.slice(0,5).map(t => <div key={t.id} style={{color:"#475569",fontSize:12,marginBottom:4}}>• {t.label}</div>)}
+                  {modal.failed.length>5 && <div style={{color:"#334155",fontSize:11}}>他 {modal.failed.length-5} 件...</div>}
+                </div>
+                <div style={{background:"#1A0A0A",border:"1px solid #EF4444",borderRadius:12,padding:14,marginBottom:16}}>
+                  <div style={{color:"#F87171",fontSize:11,fontWeight:700,marginBottom:6}}>🎲 罰ゲーム</div>
+                  <div style={{color:"#FECACA",fontSize:14,fontWeight:700}}>{modal.punishment}</div>
+                </div>
+              </>
+            )}
+            <button onClick={() => setModal(null)} style={{width:"100%",padding:"12px 0",background:"#1E293B",color:"#94A3B8",border:"none",borderRadius:10,fontSize:14,fontWeight:700,cursor:"pointer",marginTop:4}}>閉じる</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
